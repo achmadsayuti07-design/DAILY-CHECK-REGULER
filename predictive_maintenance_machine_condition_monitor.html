@@ -1,0 +1,1614 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Predictive Maintenance & Machine Condition Monitor</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Interactive Visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- SheetJS for Excel (.xlsx/.csv) Import & Export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e32',
+                            900: '#0f172a',
+                            950: '#080d1a',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbar for industrial dashboard look */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+        .pulse-critical {
+            animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+        }
+        @keyframes pulse-ring {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.45); }
+            50% { box-shadow: 0 0 0 8px rgba(244, 63, 94, 0); }
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans antialiased selection:bg-cyan-500 selection:text-slate-950 min-h-screen flex flex-col">
+
+    <!-- Top Navigation & Control Header -->
+    <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur-md border-b border-slate-800 px-4 py-3 sm:px-6">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <!-- Brand & Live Sync Status -->
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+                        <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">PREDICTIVE MAINTENANCE & MACHINE MONITOR</h1>
+                            <span id="liveStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                                <span id="liveStatusText">DATA AKTIF (11 TEMUAN)</span>
+                            </span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Referensi: <span class="font-mono text-cyan-400">DATA DAILY CHECK MACHINE.xlsx</span> • Sheet: <span class="font-mono text-slate-300">FINDING PROBLEM</span></p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Action Toolbar -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Upload Excel Button -->
+                <label for="excelUploadInput" class="cursor-pointer inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 transition shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/>
+                    </svg>
+                    <span>Import Excel (.xlsx)</span>
+                    <input type="file" id="excelUploadInput" accept=".xlsx,.xls,.csv" class="hidden">
+                </label>
+
+                <!-- Auto-Sync Google Sheets Modal Trigger -->
+                <button onclick="openSyncModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 transition shadow-sm">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    <span>Auto-Sync Cloud</span>
+                </button>
+
+                <!-- Add New Finding -->
+                <button onclick="openAddModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-md shadow-cyan-500/20">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                    </svg>
+                    <span>Input Temuan</span>
+                </button>
+
+                <!-- Export Excel -->
+                <button onclick="exportToExcel()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition" title="Download Excel Terbaru">
+                    <svg class="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
+                    </svg>
+                    <span class="hidden sm:inline">Export</span>
+                </button>
+
+                <!-- Share WA -->
+                <button onclick="shareSummary()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 transition" title="Salin Ringkasan Laporan">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+                    </svg>
+                    <span class="hidden sm:inline">Salin Laporan</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Notification Toast Banner -->
+    <div id="toastBanner" class="fixed bottom-4 right-4 z-50 hidden max-w-sm bg-slate-800 border border-cyan-500/50 text-white px-4 py-3 rounded-xl shadow-2xl flex items-center gap-3 transition-all">
+        <div class="w-2.5 h-2.5 rounded-full bg-cyan-400 shrink-0"></div>
+        <p id="toastMessage" class="text-xs font-medium text-slate-100"></p>
+    </div>
+
+    <!-- Main Dashboard Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-6 sm:px-6 space-y-6">
+
+        <!-- Interactive Filter Bar -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-lg">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Jalur Operasional</label>
+                    <select id="filterLine" onchange="applyFilters()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Jalur Operasional</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Kategori Problem</label>
+                    <select id="filterCategory" onchange="applyFilters()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Kategori</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Tingkat Urgency</label>
+                    <select id="filterUrgency" onchange="applyFilters()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Urgency</option>
+                        <option value="High">High (Prioritas Tinggi)</option>
+                        <option value="Medium">Medium (Sedang)</option>
+                        <option value="Low">Low (Rendah)</option>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Status Tindakan</label>
+                    <select id="filterStatus" onchange="applyFilters()" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+                        <option value="ALL">Semua Status</option>
+                        <option value="Waiting time">Waiting time</option>
+                        <option value="Waiting Part">Waiting Part</option>
+                        <option value="Info atasan">Info atasan</option>
+                        <option value="Done">Done / Closed</option>
+                    </select>
+                </div>
+                <div class="flex gap-2">
+                    <div class="flex-1">
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">Cari Mesin / Problem</label>
+                        <input type="text" id="filterSearch" oninput="applyFilters()" placeholder="Op 10, Noise, Bocor..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500">
+                    </div>
+                    <button onclick="resetFilters()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 self-end" title="Reset Filter">
+                        Reset
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- KPI Summary Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+            <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-slate-400">Total Temuan</span>
+                    <span class="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpiTotal" class="text-2xl sm:text-3xl font-extrabold font-mono text-white">11</span>
+                    <span class="text-xs text-slate-400">abnormalitas</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-rose-500/30 rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-rose-300">Urgency: High</span>
+                    <span class="p-1.5 rounded-lg bg-rose-500/15 text-rose-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpiHigh" class="text-2xl sm:text-3xl font-extrabold font-mono text-rose-400">7</span>
+                    <span id="kpiHighPct" class="text-xs text-rose-300/80">63.6%</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-amber-500/30 rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-amber-300">Waiting Time</span>
+                    <span class="p-1.5 rounded-lg bg-amber-500/15 text-amber-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpiWaitingTime" class="text-2xl sm:text-3xl font-extrabold font-mono text-amber-400">5</span>
+                    <span class="text-xs text-slate-400">siap eksekusi</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 border border-purple-500/30 rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-purple-300">Waiting Part</span>
+                    <span class="p-1.5 rounded-lg bg-purple-500/15 text-purple-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpiWaitingPart" class="text-2xl sm:text-3xl font-extrabold font-mono text-purple-400">4</span>
+                    <span class="text-xs text-slate-400">tunggu part</span>
+                </div>
+            </div>
+
+            <div class="col-span-2 lg:col-span-1 bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 shadow-md">
+                <div class="flex items-center justify-between">
+                    <span class="text-xs font-medium text-emerald-300">Completion Rate</span>
+                    <span class="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                    </span>
+                </div>
+                <div class="mt-2 flex items-baseline gap-2">
+                    <span id="kpiDonePct" class="text-2xl sm:text-3xl font-extrabold font-mono text-emerald-400">0%</span>
+                    <span id="kpiDoneCount" class="text-xs text-slate-400">(0 / 11 Done)</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Predictive Early Warning Alert Banner -->
+        <section id="predictiveAlertSection" class="bg-gradient-to-r from-rose-950/90 via-slate-900 to-slate-900 border border-rose-500/50 rounded-2xl p-4 sm:p-5 shadow-xl pulse-critical">
+            <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="flex items-start gap-3.5">
+                    <div class="w-10 h-10 rounded-xl bg-rose-500/20 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0 mt-0.5">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                        </svg>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="px-2 py-0.5 rounded-md text-[11px] font-bold uppercase tracking-wider bg-rose-500 text-white">PREDICTIVE CRITICAL ALERT</span>
+                            <h2 id="topRiskTitle" class="text-sm sm:text-base font-bold text-white">Mesin Kritis Terdeteksi: CYB KR — Op 10 (Risk Score: 96/100)</h2>
+                        </div>
+                        <p id="topRiskDesc" class="text-xs sm:text-sm text-slate-300 mt-1 leading-relaxed">
+                            Terdeteksi 4 anomali bersamaan pada <strong class="text-rose-300">CYB KR Op 10</strong> (Y-Axis Noise, Magazine Advance Noise, Spindle Coolant Leak, & Tekanan Coolant turun ke 1.4 MPa dari std 1.8 MPa). Segera eksekusi saat window time untuk mencegah breakdown total.
+                        </p>
+                    </div>
+                </div>
+                <button onclick="filterByTopRisk()" class="shrink-0 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-bold shadow-lg shadow-rose-500/25 transition">
+                    Fokus Mesin Kritis &rarr;
+                </button>
+            </div>
+        </section>
+
+        <!-- INTERACTIVE CHARTS GRID (4 Dynamic Charts) -->
+        <section class="space-y-4">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <span class="w-2 h-5 rounded-full bg-cyan-400"></span>
+                        Analitik & Grafik Kondisi Mesin (Real-Time)
+                    </h2>
+                    <p class="text-xs text-slate-400">Grafik otomatis diperbarui saat filter diubah, input temuan baru, atau upload file Excel baru.</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+                <!-- Chart 1: Temuan per Jalur Operasional (Stacked Bar) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">1. Distribusi Temuan per Jalur Operasional</h3>
+                            <p class="text-[11px] text-slate-400">Berdasarkan Tingkat Urgency (High, Medium, Low)</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-cyan-400">Stacked Bar</span>
+                    </div>
+                    <div class="relative w-full h-64 sm:h-72">
+                        <canvas id="chartLineUrgency"></canvas>
+                    </div>
+                </div>
+
+                <!-- Chart 2: Kategori Problem Mesin (Doughnut) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">2. Proporsi Kategori Problem (Failure Mode)</h3>
+                            <p class="text-[11px] text-slate-400">Identifikasi sistem mesin paling sering mengalami gejala</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-emerald-400">Doughnut</span>
+                    </div>
+                    <div class="relative w-full h-64 sm:h-72">
+                        <canvas id="chartCategory"></canvas>
+                    </div>
+                </div>
+
+                <!-- Chart 3: Tren Temuan Harian & Akumulasi (Line + Bar Combo) -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">3. Tren Temuan Daily Check & Akumulasi</h3>
+                            <p class="text-[11px] text-slate-400">Lonjakan temuan harian vs kumulatif temuan terbuka</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-amber-400">Trend Combo</span>
+                    </div>
+                    <div class="relative w-full h-64 sm:h-72">
+                        <canvas id="chartTimeline"></canvas>
+                    </div>
+                </div>
+
+                <!-- Chart 4: Status Tindakan & Ketersediaan Sparepart -->
+                <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-lg flex flex-col">
+                    <div class="flex items-center justify-between mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">4. Status Penyelesaian & Kesiapan Sparepart</h3>
+                            <p class="text-[11px] text-slate-400">Korelasi status eksekusi dengan ketersediaan part</p>
+                        </div>
+                        <span class="px-2 py-1 rounded-lg bg-slate-800 text-[11px] font-mono text-purple-400">Grouped Bar</span>
+                    </div>
+                    <div class="relative w-full h-64 sm:h-72">
+                        <canvas id="chartStatusPart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Predictive Machine Health Matrix (Per Mesin / Op) -->
+        <section class="space-y-3">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h2 class="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+                        <span class="w-2 h-5 rounded-full bg-rose-500"></span>
+                        Matriks Kesehatan & Skor Risiko Prediktif per Mesin
+                    </h2>
+                    <p class="text-xs text-slate-400">Pemetaan otomatis tingkat kesehatan setiap unit mesin berdasarkan jumlah & tingkat keparahan gejala.</p>
+                </div>
+            </div>
+            <div id="machineHealthGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <!-- Machine cards dynamically injected via JS -->
+            </div>
+        </section>
+
+        <!-- Detailed Finding Problem Table -->
+        <section class="bg-slate-900 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+            <div class="p-4 sm:p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                    <h2 class="text-base font-bold text-white">Log Detail Temuan & Countermeasure (`FINDING PROBLEM`)</h2>
+                    <p class="text-xs text-slate-400">Klik tombol <span class="text-cyan-400 font-semibold">Update</span> pada baris mesin untuk memperbarui Status, Ketersediaan Part, atau Countermeasure.</p>
+                </div>
+                <span id="tableCountBadge" class="text-xs font-mono bg-slate-800 text-slate-300 px-3 py-1.5 rounded-xl border border-slate-700 self-start sm:self-auto">
+                    Menampilkan 11 dari 11 data
+                </span>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-950/80 border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                            <th class="py-3.5 px-4">Tgl Check & PIC</th>
+                            <th class="py-3.5 px-4">Jalur & Mesin/Op</th>
+                            <th class="py-3.5 px-4">Kategori & Temuan Problem</th>
+                            <th class="py-3.5 px-4">Urgency</th>
+                            <th class="py-3.5 px-4">Ketersediaan Part</th>
+                            <th class="py-3.5 px-4">Status</th>
+                            <th class="py-3.5 px-4">Countermeasure & Bukti</th>
+                            <th class="py-3.5 px-4 text-right">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="findingsTableBody" class="divide-y divide-slate-800/80 text-xs">
+                        <!-- Rows dynamically injected via JS -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-slate-900 border-t border-slate-800 py-4 px-6 text-center text-xs text-slate-500">
+        Predictive Maintenance & Machine Condition Monitoring System • Sinkronisasi Otomatis Excel & Google Sheets
+    </footer>
+
+    <!-- MODAL 1: Add / Edit Finding & Countermeasure -->
+    <div id="findingModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 id="modalTitle" class="text-base font-bold text-white">Input Temuan Daily Check Baru</h3>
+                <button onclick="closeFindingModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <form id="findingForm" onsubmit="saveFinding(event)" class="space-y-3.5 mt-4 text-xs">
+                <input type="hidden" id="editIndex" value="-1">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Tanggal Daily Check</label>
+                        <input type="date" id="formDate" required class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Man Power (PIC)</label>
+                        <input type="text" id="formManPower" required placeholder="Contoh: ACHMAD SAYUTI" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase focus:border-cyan-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Jalur Operasional</label>
+                        <input type="text" id="formLine" required list="lineSuggestions" placeholder="Pilih atau ketik jalur..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase focus:border-cyan-500 focus:outline-none">
+                        <datalist id="lineSuggestions"></datalist>
+                        <div id="lineQuickPills" class="flex flex-wrap gap-1.5 mt-2"></div>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Mesin / Op</label>
+                        <input type="text" id="formMachine" required placeholder="Contoh: Op 10" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Kategori Problem</label>
+                        <select id="formCategory" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                            <option value="Axis Movement Transmisi">Axis Movement Transmisi</option>
+                            <option value="Coolant System">Coolant System</option>
+                            <option value="Mechanical">Mechanical</option>
+                            <option value="Hydraulik">Hydraulik</option>
+                            <option value="Electrical">Electrical</option>
+                            <option value="Electrical,Panel,Control">Electrical,Panel,Control</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Tingkat Urgency</label>
+                        <select id="formUrgency" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                            <option value="High">High</option>
+                            <option value="Medium">Medium</option>
+                            <option value="Low">Low</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-slate-400 font-semibold mb-1">Temuan Problem</label>
+                    <textarea id="formProblem" rows="2" required placeholder="Deskripsi detail gejala / abnormalitas mesin..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Ketersediaan Part</label>
+                        <select id="formPart" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                            <option value="Ready">Ready</option>
+                            <option value="Not Ready">Not Ready</option>
+                            <option value="Tidak tau">Tidak tau</option>
+                            <option value="-">-</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-slate-400 font-semibold mb-1">Status Tindakan</label>
+                        <select id="formStatus" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none">
+                            <option value="Waiting time">Waiting time</option>
+                            <option value="Waiting Part">Waiting Part</option>
+                            <option value="Info atasan">Info atasan</option>
+                            <option value="Done">Done</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-slate-400 font-semibold mb-1">Countermeasure / Tindakan Perbaikan</label>
+                    <textarea id="formCountermeasure" rows="2" placeholder="Isi rencana atau hasil perbaikan (misal: Penggantian bearing / adjust pressure)..." class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-cyan-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-800">
+                    <button type="button" onclick="closeFindingModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold">Batal</button>
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold">Simpan & Update Grafik</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Auto-Sync Google Sheets / Live Data Config -->
+    <div id="syncModal" class="fixed inset-0 z-50 hidden bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+                <h3 class="text-base font-bold text-white">Konfigurasi Auto-Sync Google Sheets / Excel</h3>
+                <button onclick="closeSyncModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+            <div class="space-y-4 mt-4 text-xs text-slate-300">
+                <p class="leading-relaxed text-slate-400">
+                    Agar grafik dan tabel selalu ter-update otomatis setiap kali ada input baru dari <strong class="text-white">Google Form / Daily Check</strong>:
+                </p>
+                <ol class="list-decimal list-inside space-y-1 text-slate-300 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                    <li>Buka file <span class="text-cyan-400 font-mono">DATA DAILY CHECK MACHINE</span> di Google Sheets.</li>
+                    <li>Pilih menu <strong>File &rarr; Share &rarr; Publish to web</strong>.</li>
+                    <li>Pilih sheet <strong>FINDING PROBLEM</strong> dan format <strong>Comma-separated values (.csv)</strong>.</li>
+                    <li>Salin link CSV tersebut dan tempel di bawah ini:</li>
+                </ol>
+
+                <div>
+                    <label class="block text-slate-400 font-semibold mb-1">URL Published CSV Google Sheets</label>
+                    <input type="url" id="googleSheetCsvUrl" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-emerald-500 focus:outline-none">
+                </div>
+
+                <div>
+                    <label class="block text-slate-400 font-semibold mb-1">Interval Auto-Refresh</label>
+                    <select id="syncIntervalSelect" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-emerald-500 focus:outline-none">
+                        <option value="0">Manual Sync Saja</option>
+                        <option value="15000">Setiap 15 Detik (Real-Time Shop Floor)</option>
+                        <option value="30000" selected>Setiap 30 Detik</option>
+                        <option value="60000">Setiap 1 Menit</option>
+                    </select>
+                </div>
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-800">
+                    <button type="button" onclick="resetToDefaultData()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-semibold">
+                        Reset ke Data Awal (11 Baris)
+                    </button>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="closeSyncModal()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold">Tutup</button>
+                        <button type="button" onclick="saveAndStartSync()" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold">Aktifkan Sync</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ============================================================================
+        // 1. INITIAL DATASET & MASTER LINE SUGGESTIONS
+        // ============================================================================
+        const lineSuggestions = [
+            'CRSH WA',
+            'CRSH KR',
+            'CYB KR',
+            'CYB WA',
+            'BPL D05E',
+            'OIL PAN D40',
+            'CYH WA',
+            'CYH KR',
+            'CYH 3SZ',
+            'CCH 3SZ',
+            'CCH D05E',
+            'TCC KR'
+        ];
+
+        const DEFAULT_DATA = [
+            {
+                timestamp: "2026-10-08 03:55",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-10-08",
+                jalur: "CRSH WA",
+                kategori: "Hydraulik",
+                problem: "Hydraulic bocor area shaft chuck",
+                urgency: "High", // Normalized from "Hight"
+                mesin: "Op 50A",
+                part: "Not Ready",
+                status: "Waiting Part",
+                foto: "Screenshot_20261003_210646 - achmad sayuti.jpg",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-10-08 04:01",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-10-08",
+                jalur: "CRSH KR",
+                kategori: "Mechanical",
+                problem: "Motor magazine Noise",
+                urgency: "High",
+                mesin: "Op 80C",
+                part: "Ready",
+                status: "Waiting time",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-10-08 04:12",
+                manPower: "AGUS RIYANTO",
+                tanggal: "2026-10-07",
+                jalur: "CYB KR",
+                kategori: "Mechanical",
+                problem: "Lm guide z axis noise",
+                urgency: "Medium",
+                mesin: "Op 30",
+                part: "Not Ready",
+                status: "Waiting Part",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-10-09 23:53",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-10-09",
+                jalur: "BPL D05E",
+                kategori: "Electrical",
+                problem: "Apiste mati",
+                urgency: "Medium",
+                mesin: "Op 10",
+                part: "Tidak tau",
+                status: "Waiting Part",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-10-10 01:35",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-10-10",
+                jalur: "OIL PAN D40",
+                kategori: "Axis Movement Transmisi",
+                problem: "Lm guide z axis noise",
+                urgency: "High",
+                mesin: "Op 20",
+                part: "Not Ready",
+                status: "Waiting Part",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-11-19 05:46",
+                manPower: "ANDRE SETIAWAN",
+                tanggal: "2026-11-18",
+                jalur: "CYH WA",
+                kategori: "Axis Movement Transmisi",
+                problem: "Magazine advance noise",
+                urgency: "High",
+                mesin: "OP 60A",
+                part: "Tidak tau",
+                status: "Waiting time",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-11-19 06:01",
+                manPower: "ARIEF BUDI UTOMO",
+                tanggal: "2026-11-18",
+                jalur: "CRSH KR",
+                kategori: "Electrical,Panel,Control",
+                problem: "Control panel abnormal (alarm E8)",
+                urgency: "Medium",
+                mesin: "OP 110",
+                part: "Not Ready",
+                status: "Info atasan",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-12-01 23:03",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-12-01",
+                jalur: "CYB KR",
+                kategori: "Coolant System",
+                problem: "Pressure coolant high press dibawah standart. Std 1.8 MPa actual 1.4 MPa",
+                urgency: "Low",
+                mesin: "Op 10",
+                part: "Tidak tau",
+                status: "Info atasan",
+                foto: "Foto Google Drive (ID: 1UmqQo2FnZJn7Ijk2CSneVuB_8wLAiiKC)",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-12-01 23:08",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-12-01",
+                jalur: "CYB KR",
+                kategori: "Axis Movement Transmisi",
+                problem: "Pergerakan Y axis Noise",
+                urgency: "High",
+                mesin: "Op 10",
+                part: "Tidak tau",
+                status: "Waiting time",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-12-01 23:11",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-12-01",
+                jalur: "CYB KR",
+                kategori: "Axis Movement Transmisi",
+                problem: "Magazine Advance pergerakan noise",
+                urgency: "High",
+                mesin: "Op 10",
+                part: "Tidak tau",
+                status: "Waiting time",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            },
+            {
+                timestamp: "2026-12-01 23:14",
+                manPower: "ACHMAD SAYUTI",
+                tanggal: "2026-12-01",
+                jalur: "CYB KR",
+                kategori: "Coolant System",
+                problem: "Spindle coolant bocor pada area kopling spindle",
+                urgency: "High",
+                mesin: "Op 10",
+                part: "-",
+                status: "Waiting time",
+                foto: "",
+                validasi: "Ya, Sudah",
+                countermeasure: ""
+            }
+        ];
+
+        // Global State
+        let findingsData = [];
+        let filteredData = [];
+        let charts = {};
+        let syncTimer = null;
+
+        // ============================================================================
+        // 2. INITIALIZATION & STORAGE MANAGEMENT
+        // ============================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            renderLineSuggestionsUI();
+            setupExcelUploadListener();
+            populateFilterDropdowns();
+            applyFilters();
+
+            // Resume Google Sheet Auto-Sync if saved
+            const savedUrl = localStorage.getItem('pdm_gsheet_url');
+            const savedInterval = parseInt(localStorage.getItem('pdm_gsheet_interval') || '0', 10);
+            if (savedUrl) {
+                document.getElementById('googleSheetCsvUrl').value = savedUrl;
+                document.getElementById('syncIntervalSelect').value = savedInterval.toString();
+                if (savedInterval > 0) {
+                    startAutoSync(savedUrl, savedInterval);
+                }
+            }
+        });
+
+        function loadFromStorage() {
+            try {
+                const stored = localStorage.getItem('pdm_findings_v1');
+                if (stored) {
+                    const parsed = JSON.parse(stored);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        findingsData = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error("Storage read error:", e);
+            }
+            findingsData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveToStorage();
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem('pdm_findings_v1', JSON.stringify(findingsData));
+            } catch (e) {
+                console.error("Storage save error:", e);
+            }
+        }
+
+        function showToast(msg) {
+            const banner = document.getElementById('toastBanner');
+            const text = document.getElementById('toastMessage');
+            text.textContent = msg;
+            banner.classList.remove('hidden');
+            clearTimeout(window._toastTimeout);
+            window._toastTimeout = setTimeout(() => {
+                banner.classList.add('hidden');
+            }, 4000);
+        }
+
+        // ============================================================================
+        // 3. DATA NORMALIZATION & EXCEL / GOOGLE SHEETS PARSER
+        // ============================================================================
+        function normalizeUrgency(val) {
+            if (!val) return 'Medium';
+            const clean = String(val).trim().toLowerCase();
+            if (clean.includes('high') || clean.includes('hight') || clean.includes('tinggi')) return 'High';
+            if (clean.includes('low') || clean.includes('rendah')) return 'Low';
+            return 'Medium';
+        }
+
+        function formatExcelDate(val) {
+            if (!val) return new Date().toISOString().slice(0, 10);
+            if (typeof val === 'number') {
+                // Excel serial date
+                const dateObj = new Date(Math.round((val - 25569) * 86400 * 1000));
+                return dateObj.toISOString().slice(0, 10);
+            }
+            const str = String(val).trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(str)) return str.slice(0, 10);
+            const parsed = new Date(str);
+            if (!isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+            return str;
+        }
+
+        function mapRawRowsToFindings(rows) {
+            return rows
+                .filter(r => r['Temuan Problem'] || r['Jalur operasioanal'] || r['Mesin / Op'])
+                .map(r => {
+                    const rawFoto = String(r['Silahkan upload foto actual problem'] || '').trim();
+                    let safeFoto = rawFoto;
+                    if (rawFoto.includes('drive.google.com')) {
+                        const match = rawFoto.match(/id=([a-zA-Z0-9_-]+)/);
+                        safeFoto = match ? `Foto Google Drive (ID: ${match[1]})` : 'Lampiran Foto Tersedia';
+                    }
+                    return {
+                        timestamp: String(r['Timestamp'] || '').trim(),
+                        manPower: String(r['Man Power'] || '-').trim().toUpperCase(),
+                        tanggal: formatExcelDate(r['Tanggal daily check']),
+                        jalur: String(r['Jalur operasioanal'] || 'UNKNOWN').trim().toUpperCase(),
+                        kategori: String(r['Kategori Problem'] || 'Lainnya').trim(),
+                        problem: String(r['Temuan Problem'] || '-').trim(),
+                        urgency: normalizeUrgency(r['Tingkat Urgency']),
+                        mesin: String(r['Mesin / Op'] || '-').trim(),
+                        part: String(r['Ketersediaan Part'] || '-').trim(),
+                        status: String(r['Status'] || 'Waiting time').trim(),
+                        foto: safeFoto,
+                        validasi: String(r['Apakah sudah terisi dengan benar ?'] || 'Ya, Sudah').trim(),
+                        countermeasure: String(r['Countermeasure'] || '').trim()
+                    };
+                });
+        }
+
+        function setupExcelUploadListener() {
+            const input = document.getElementById('excelUploadInput');
+            input.addEventListener('change', (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (evt) => {
+                    try {
+                        const data = new Uint8Array(evt.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const sheetName = workbook.SheetNames.includes('FINDING PROBLEM')
+                            ? 'FINDING PROBLEM'
+                            : workbook.SheetNames[0];
+                        const sheet = workbook.Sheets[sheetName];
+                        const jsonRows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+                        const mapped = mapRawRowsToFindings(jsonRows);
+
+                        if (mapped.length === 0) {
+                            showToast('File Excel terbaca, tetapi tidak ditemukan baris temuan yang valid.');
+                            return;
+                        }
+
+                        findingsData = mapped;
+                        saveToStorage();
+                        populateFilterDropdowns();
+                        applyFilters();
+                        showToast(`Berhasil sinkronisasi ${mapped.length} data dari "${file.name}" (${sheetName})!`);
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Gagal membaca file Excel. Pastikan format .xlsx / .csv sesuai.');
+                    }
+                    input.value = '';
+                };
+                reader.readAsArrayBuffer(file);
+            });
+        }
+
+        // ============================================================================
+        // 4. FILTERING & DYNAMIC RE-RENDER PIPELINE
+        // ============================================================================
+        function renderLineSuggestionsUI() {
+            const datalist = document.getElementById('lineSuggestions');
+            const pillsContainer = document.getElementById('lineQuickPills');
+            if (datalist) {
+                datalist.innerHTML = lineSuggestions
+                    .map(line => `<option value="${line}">`)
+                    .join('');
+            }
+            if (pillsContainer) {
+                pillsContainer.innerHTML = lineSuggestions
+                    .map(line => `<button type="button" onclick="selectQuickLine('${line}')" class="px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-slate-800 hover:bg-cyan-500/20 text-slate-300 hover:text-cyan-300 border border-slate-700 hover:border-cyan-500/40 transition">${line}</button>`)
+                    .join('');
+            }
+        }
+
+        function selectQuickLine(line) {
+            const input = document.getElementById('formLine');
+            if (input) {
+                input.value = line;
+                input.focus();
+            }
+        }
+
+        function populateFilterDropdowns() {
+            const lineSelect = document.getElementById('filterLine');
+            const catSelect = document.getElementById('filterCategory');
+
+            const currentLine = lineSelect.value;
+            const currentCat = catSelect.value;
+
+            const uniqueLines = [...new Set([...lineSuggestions, ...findingsData.map(d => d.jalur)])].sort();
+            const uniqueCats = [...new Set(findingsData.map(d => d.kategori))].sort();
+
+            lineSelect.innerHTML = '<option value="ALL">Semua Jalur Operasional</option>' +
+                uniqueLines.map(l => `<option value="${l}">${l}</option>`).join('');
+
+            catSelect.innerHTML = '<option value="ALL">Semua Kategori</option>' +
+                uniqueCats.map(c => `<option value="${c}">${c}</option>`).join('');
+
+            if (uniqueLines.includes(currentLine)) lineSelect.value = currentLine;
+            if (uniqueCats.includes(currentCat)) catSelect.value = currentCat;
+        }
+
+        function applyFilters() {
+            const lineVal = document.getElementById('filterLine').value;
+            const catVal = document.getElementById('filterCategory').value;
+            const urgVal = document.getElementById('filterUrgency').value;
+            const statVal = document.getElementById('filterStatus').value;
+            const searchVal = document.getElementById('filterSearch').value.trim().toLowerCase();
+
+            filteredData = findingsData.filter(item => {
+                if (lineVal !== 'ALL' && item.jalur !== lineVal) return false;
+                if (catVal !== 'ALL' && item.kategori !== catVal) return false;
+                if (urgVal !== 'ALL' && item.urgency !== urgVal) return false;
+                if (statVal !== 'ALL' && item.status !== statVal) return false;
+                if (searchVal) {
+                    const hay = `${item.jalur} ${item.mesin} ${item.problem} ${item.kategori} ${item.manPower} ${item.countermeasure}`.toLowerCase();
+                    if (!hay.includes(searchVal)) return false;
+                }
+                return true;
+            });
+
+            updateKPIs();
+            renderAllCharts();
+            renderPredictiveRiskMatrix();
+            renderTable();
+        }
+
+        function resetFilters() {
+            document.getElementById('filterLine').value = 'ALL';
+            document.getElementById('filterCategory').value = 'ALL';
+            document.getElementById('filterUrgency').value = 'ALL';
+            document.getElementById('filterStatus').value = 'ALL';
+            document.getElementById('filterSearch').value = '';
+            applyFilters();
+        }
+
+        function updateKPIs() {
+            const total = filteredData.length;
+            const high = filteredData.filter(d => d.urgency === 'High').length;
+            const waitTime = filteredData.filter(d => d.status.toLowerCase() === 'waiting time').length;
+            const waitPart = filteredData.filter(d => d.status.toLowerCase() === 'waiting part').length;
+            const done = filteredData.filter(d => d.status.toLowerCase() === 'done').length;
+
+            document.getElementById('kpiTotal').textContent = total;
+            document.getElementById('kpiHigh').textContent = high;
+            document.getElementById('kpiHighPct').textContent = total > 0 ? `${((high / total) * 100).toFixed(1)}%` : '0%';
+            document.getElementById('kpiWaitingTime').textContent = waitTime;
+            document.getElementById('kpiWaitingPart').textContent = waitPart;
+            document.getElementById('kpiDonePct').textContent = total > 0 ? `${Math.round((done / total) * 100)}%` : '0%';
+            document.getElementById('kpiDoneCount').textContent = `(${done} / ${total} Done)`;
+
+            document.getElementById('liveStatusText').textContent = `DATA AKTIF (${findingsData.length} TEMUAN)`;
+            document.getElementById('tableCountBadge').textContent = `Menampilkan ${total} dari ${findingsData.length} data`;
+        }
+
+        // ============================================================================
+        // 5. CHART.JS VISUALIZATIONS (4 INTERACTIVE & AUTO-UPDATING CHARTS)
+        // ============================================================================
+        Chart.defaults.color = '#94a3b8';
+        Chart.defaults.font.family = "'Inter', sans-serif";
+
+        function renderAllCharts() {
+            renderChart1_LineUrgency();
+            renderChart2_Category();
+            renderChart3_Timeline();
+            renderChart4_StatusPart();
+        }
+
+        // CHART 1: Stacked Bar - Temuan per Jalur Operasional by Urgency
+        function renderChart1_LineUrgency() {
+            const ctx = document.getElementById('chartLineUrgency').getContext('2d');
+            const lineMap = {};
+            filteredData.forEach(d => {
+                if (!lineMap[d.jalur]) lineMap[d.jalur] = { High: 0, Medium: 0, Low: 0, total: 0 };
+                lineMap[d.jalur][d.urgency] = (lineMap[d.jalur][d.urgency] || 0) + 1;
+                lineMap[d.jalur].total += 1;
+            });
+
+            const sortedLines = Object.keys(lineMap).sort((a, b) => lineMap[b].total - lineMap[a].total);
+            const highSeries = sortedLines.map(l => lineMap[l].High);
+            const medSeries = sortedLines.map(l => lineMap[l].Medium);
+            const lowSeries = sortedLines.map(l => lineMap[l].Low);
+
+            if (charts.lineUrgency) charts.lineUrgency.destroy();
+            charts.lineUrgency = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sortedLines,
+                    datasets: [
+                        {
+                            label: 'High Urgency',
+                            data: highSeries,
+                            backgroundColor: '#f43f5e',
+                            borderRadius: 6,
+                        },
+                        {
+                            label: 'Medium Urgency',
+                            data: medSeries,
+                            backgroundColor: '#f59e0b',
+                            borderRadius: 6,
+                        },
+                        {
+                            label: 'Low Urgency',
+                            data: lowSeries,
+                            backgroundColor: '#38bdf8',
+                            borderRadius: 6,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
+                        tooltip: { mode: 'index', intersect: false }
+                    },
+                    scales: {
+                        x: { stacked: true, grid: { display: false }, ticks: { color: '#cbd5e1', font: { weight: '600', size: 11 } } },
+                        y: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#1e293b' } }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length > 0) {
+                            const idx = elements[0].index;
+                            const clickedLine = sortedLines[idx];
+                            const select = document.getElementById('filterLine');
+                            select.value = (select.value === clickedLine) ? 'ALL' : clickedLine;
+                            applyFilters();
+                        }
+                    }
+                }
+            });
+        }
+
+        // CHART 2: Doughnut - Kategori Problem Mesin
+        function renderChart2_Category() {
+            const ctx = document.getElementById('chartCategory').getContext('2d');
+            const catMap = {};
+            filteredData.forEach(d => {
+                catMap[d.kategori] = (catMap[d.kategori] || 0) + 1;
+            });
+
+            const labels = Object.keys(catMap).sort((a, b) => catMap[b] - catMap[a]);
+            const values = labels.map(l => catMap[l]);
+            const palette = ['#06b6d4', '#10b981', '#f59e0b', '#f43f5e', '#8b5cf6', '#ec4899', '#3b82f6'];
+
+            if (charts.category) charts.category.destroy();
+            charts.category = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        data: values,
+                        backgroundColor: labels.map((_, i) => palette[i % palette.length]),
+                        borderColor: '#0f172a',
+                        borderWidth: 3,
+                        hoverOffset: 8
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 }, color: '#cbd5e1' }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => {
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const val = context.parsed;
+                                    const pct = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
+                                    return ` ${context.label}: ${val} temuan (${pct}%)`;
+                                }
+                            }
+                        }
+                    },
+                    onClick: (e, elements) => {
+                        if (elements.length > 0) {
+                            const clickedCat = labels[elements[0].index];
+                            const select = document.getElementById('filterCategory');
+                            select.value = (select.value === clickedCat) ? 'ALL' : clickedCat;
+                            applyFilters();
+                        }
+                    }
+                }
+            });
+        }
+
+        // CHART 3: Combo Bar + Line - Tren Temuan Harian & Akumulasi
+        function renderChart3_Timeline() {
+            const ctx = document.getElementById('chartTimeline').getContext('2d');
+            const dateMap = {};
+            filteredData.forEach(d => {
+                dateMap[d.tanggal] = (dateMap[d.tanggal] || 0) + 1;
+            });
+
+            const sortedDates = Object.keys(dateMap).sort();
+            const dailyCounts = sortedDates.map(dt => dateMap[dt]);
+            let runningSum = 0;
+            const cumulativeCounts = dailyCounts.map(c => (runningSum += c));
+
+            if (charts.timeline) charts.timeline.destroy();
+            charts.timeline = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sortedDates,
+                    datasets: [
+                        {
+                            type: 'line',
+                            label: 'Akumulasi Temuan',
+                            data: cumulativeCounts,
+                            borderColor: '#f59e0b',
+                            backgroundColor: 'rgba(245, 158, 11, 0.15)',
+                            borderWidth: 2.5,
+                            pointBackgroundColor: '#f59e0b',
+                            pointRadius: 4,
+                            tension: 0.3,
+                            fill: true,
+                            yAxisID: 'y1'
+                        },
+                        {
+                            type: 'bar',
+                            label: 'Temuan Harian',
+                            data: dailyCounts,
+                            backgroundColor: '#06b6d4',
+                            borderRadius: 6,
+                            barMaxWidth: 28,
+                            yAxisID: 'y'
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } }
+                    },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { font: { size: 10 }, color: '#cbd5e1' } },
+                        y: {
+                            type: 'linear',
+                            position: 'left',
+                            beginAtZero: true,
+                            ticks: { stepSize: 1 },
+                            grid: { color: '#1e293b' },
+                            title: { display: true, text: 'Harian', font: { size: 10 } }
+                        },
+                        y1: {
+                            type: 'linear',
+                            position: 'right',
+                            beginAtZero: true,
+                            ticks: { stepSize: 2 },
+                            grid: { drawOnChartArea: false },
+                            title: { display: true, text: 'Akumulasi', font: { size: 10 }, color: '#f59e0b' }
+                        }
+                    }
+                }
+            });
+        }
+
+        // CHART 4: Grouped Horizontal Bar - Status Tindakan vs Ketersediaan Sparepart
+        function renderChart4_StatusPart() {
+            const ctx = document.getElementById('chartStatusPart').getContext('2d');
+            const statuses = ['Waiting time', 'Waiting Part', 'Info atasan', 'Done'];
+            const partGroups = ['Ready', 'Not Ready', 'Tidak tau / -'];
+
+            const datasets = [
+                {
+                    label: 'Part Ready',
+                    backgroundColor: '#10b981',
+                    borderRadius: 5,
+                    data: statuses.map(st => filteredData.filter(d => d.status.toLowerCase() === st.toLowerCase() && d.part.toLowerCase() === 'ready').length)
+                },
+                {
+                    label: 'Part Not Ready',
+                    backgroundColor: '#f43f5e',
+                    borderRadius: 5,
+                    data: statuses.map(st => filteredData.filter(d => d.status.toLowerCase() === st.toLowerCase() && d.part.toLowerCase() === 'not ready').length)
+                },
+                {
+                    label: 'Tidak Tau / Belum Dicek',
+                    backgroundColor: '#8b5cf6',
+                    borderRadius: 5,
+                    data: statuses.map(st => filteredData.filter(d => d.status.toLowerCase() === st.toLowerCase() && !['ready', 'not ready'].includes(d.part.toLowerCase())).length)
+                }
+            ];
+
+            if (charts.statusPart) charts.statusPart.destroy();
+            charts.statusPart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: statuses,
+                    datasets: datasets
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8, font: { size: 11 } } },
+                        tooltip: { mode: 'index', intersect: false }
+                    },
+                    scales: {
+                        x: { stacked: true, beginAtZero: true, ticks: { stepSize: 1 }, grid: { color: '#1e293b' } },
+                        y: { stacked: true, grid: { display: false }, ticks: { color: '#cbd5e1', font: { weight: '600', size: 11 } } }
+                    }
+                }
+            });
+        }
+
+        // ============================================================================
+        // 6. PREDICTIVE RISK SCORING ENGINE & MACHINE HEALTH CARDS
+        // ============================================================================
+        function computeMachineRisks() {
+            const machineMap = {};
+            findingsData.forEach(item => {
+                if (item.status.toLowerCase() === 'done') return; // Only active open findings contribute to risk
+                const normMesin = item.mesin.toUpperCase().replace(/\s+/g, ' ').trim();
+                const key = `${item.jalur} — ${normMesin}`;
+                if (!machineMap[key]) {
+                    machineMap[key] = {
+                        key,
+                        jalur: item.jalur,
+                        mesin: item.mesin,
+                        findings: [],
+                        highCount: 0,
+                        medCount: 0,
+                        lowCount: 0,
+                        score: 0
+                    };
+                }
+                machineMap[key].findings.push(item);
+                if (item.urgency === 'High') {
+                    machineMap[key].highCount++;
+                    machineMap[key].score += 28;
+                } else if (item.urgency === 'Medium') {
+                    machineMap[key].medCount++;
+                    machineMap[key].score += 15;
+                } else {
+                    machineMap[key].lowCount++;
+                    machineMap[key].score += 8;
+                }
+                // Multi-symptom compounding penalty (Predictive failure risk)
+                if (machineMap[key].findings.length > 1) {
+                    machineMap[key].score += 6;
+                }
+            });
+
+            return Object.values(machineMap)
+                .map(m => ({ ...m, score: Math.min(99, m.score) }))
+                .sort((a, b) => b.score - a.score);
+        }
+
+        let currentTopRiskMachine = null;
+
+        function renderPredictiveRiskMatrix() {
+            const grid = document.getElementById('machineHealthGrid');
+            const risks = computeMachineRisks();
+
+            if (risks.length > 0) {
+                const top = risks[0];
+                currentTopRiskMachine = top;
+                document.getElementById('topRiskTitle').textContent = `Mesin Kritis Terdeteksi: ${top.key} (Risk Score: ${top.score}/100)`;
+                const symptomList = top.findings.map(f => f.problem).join('; ');
+                document.getElementById('topRiskDesc').innerHTML =
+                    `Terdeteksi <strong class="text-rose-300">${top.findings.length} anomali aktif</strong> pada <strong class="text-white">${top.key}</strong> (${symptomList}). Segera jadwalkan tindakan preventif saat window time untuk mencegah breakdown.`;
+            }
+
+            grid.innerHTML = risks.map(m => {
+                let badgeClass = 'bg-sky-500/15 text-sky-400 border-sky-500/30';
+                let barColor = 'bg-sky-400';
+                let levelText = 'MONITORING';
+
+                if (m.score >= 70) {
+                    badgeClass = 'bg-rose-500/20 text-rose-400 border-rose-500/40';
+                    barColor = 'bg-rose-500';
+                    levelText = 'CRITICAL RISK';
+                } else if (m.score >= 25) {
+                    badgeClass = 'bg-amber-500/20 text-amber-400 border-amber-500/40';
+                    barColor = 'bg-amber-400';
+                    levelText = 'WARNING';
+                }
+
+                return `
+                <div onclick="filterByMachine('${m.jalur}', '${m.mesin}')" class="cursor-pointer bg-slate-900 hover:bg-slate-850 border border-slate-800 hover:border-slate-700 rounded-2xl p-4 transition shadow-md flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-xs font-mono font-bold text-cyan-400">${m.jalur}</span>
+                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${badgeClass}">${levelText}</span>
+                        </div>
+                        <h4 class="text-base font-extrabold text-white mt-1">${m.mesin}</h4>
+                        <p class="text-[11px] text-slate-400 mt-1 line-clamp-2">${m.findings.map(f => f.problem).join(' • ')}</p>
+                    </div>
+                    <div class="mt-4 pt-3 border-t border-slate-800/80">
+                        <div class="flex items-center justify-between text-[11px] mb-1.5">
+                            <span class="text-slate-400">${m.findings.length} Temuan Aktif</span>
+                            <span class="font-mono font-bold text-white">Risk: ${m.score}%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full ${barColor} rounded-full" style="width: ${m.score}%"></div>
+                        </div>
+                    </div>
+                </div>
+                `;
+            }).join('');
+        }
+
+        function filterByTopRisk() {
+            if (!currentTopRiskMachine) return;
+            filterByMachine(currentTopRiskMachine.jalur, currentTopRiskMachine.mesin);
+        }
+
+        function filterByMachine(jalur, mesin) {
+            document.getElementById('filterLine').value = jalur;
+            document.getElementById('filterSearch').value = mesin;
+            applyFilters();
+            document.getElementById('findingsTableBody').scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        // ============================================================================
+        // 7. DATA TABLE RENDERING & CRUD ACTIONS
+        // ============================================================================
+        function renderTable() {
+            const tbody = document.getElementById('findingsTableBody');
+            if (filteredData.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" class="py-8 text-center text-slate-400">Tidak ada data yang cocok dengan filter saat ini.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filteredData.map(item => {
+                const originalIndex = findingsData.indexOf(item);
+
+                // Urgency badge styling
+                let urgBadge = 'bg-sky-500/15 text-sky-400 border-sky-500/30';
+                if (item.urgency === 'High') urgBadge = 'bg-rose-500/15 text-rose-400 border-rose-500/30';
+                else if (item.urgency === 'Medium') urgBadge = 'bg-amber-500/15 text-amber-400 border-amber-500/30';
+
+                // Status badge styling
+                let statusBadge = 'bg-slate-800 text-slate-300 border-slate-700';
+                const stLower = item.status.toLowerCase();
+                if (stLower === 'waiting time') statusBadge = 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+                else if (stLower === 'waiting part') statusBadge = 'bg-purple-500/15 text-purple-300 border-purple-500/30';
+                else if (stLower === 'info atasan') statusBadge = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30';
+                else if (stLower === 'done') statusBadge = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+
+                // Part badge
+                let partClass = 'text-slate-400';
+                if (item.part.toLowerCase() === 'ready') partClass = 'text-emerald-400 font-semibold';
+                else if (item.part.toLowerCase() === 'not ready') partClass = 'text-rose-400 font-semibold';
+
+                return `
+                <tr class="hover:bg-slate-850/70 transition">
+                    <td class="py-3.5 px-4 align-top whitespace-nowrap">
+                        <div class="font-mono font-bold text-slate-200">${item.tanggal}</div>
+                        <div class="text-[11px] text-slate-400 mt-0.5">${item.manPower}</div>
+                    </td>
+                    <td class="py-3.5 px-4 align-top whitespace-nowrap">
+                        <div class="font-bold text-cyan-400">${item.jalur}</div>
+                        <div class="font-mono text-white font-semibold mt-0.5">${item.mesin}</div>
+                    </td>
+                    <td class="py-3.5 px-4 align-top max-w-xs">
+                        <span class="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 mb-1">${item.kategori}</span>
+                        <p class="text-slate-100 font-medium leading-snug">${item.problem}</p>
+                    </td>
+                    <td class="py-3.5 px-4 align-top whitespace-nowrap">
+                        <span class="px-2.5 py-1 rounded-lg text-[11px] font-bold border ${urgBadge}">${item.urgency}</span>
+                    </td>
+                    <td class="py-3.5 px-4 align-top whitespace-nowrap ${partClass}">
+                        ${item.part}
+                    </td>
+                    <td class="py-3.5 px-4 align-top whitespace-nowrap">
+                        <span class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${statusBadge}">${item.status}</span>
+                    </td>
+                    <td class="py-3.5 px-4 align-top max-w-xs">
+                        ${item.countermeasure
+                            ? `<p class="text-emerald-300 font-medium">${item.countermeasure}</p>`
+                            : `<span class="text-slate-500 italic">Belum ada countermeasure</span>`
+                        }
+                        ${item.foto ? `<div class="text-[10px] text-cyan-400/80 mt-1 font-mono truncate" title="${item.foto}">📎 ${item.foto}</div>` : ''}
+                    </td>
+                    <td class="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                        <button onclick="openEditModal(${originalIndex})" class="px-3 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-semibold transition">
+                            Update
+                        </button>
+                    </td>
+                </tr>
+                `;
+            }).join('');
+        }
+
+        // ============================================================================
+        // 8. MODAL CONTROLS (ADD / EDIT / CLOUD SYNC / EXPORT)
+        // ============================================================================
+        function openAddModal() {
+            document.getElementById('modalTitle').textContent = 'Input Temuan Daily Check Baru';
+            document.getElementById('editIndex').value = '-1';
+            document.getElementById('formDate').value = new Date().toISOString().slice(0, 10);
+            document.getElementById('formManPower').value = '';
+            document.getElementById('formLine').value = '';
+            document.getElementById('formMachine').value = '';
+            document.getElementById('formCategory').value = 'Axis Movement Transmisi';
+            document.getElementById('formUrgency').value = 'High';
+            document.getElementById('formProblem').value = '';
+            document.getElementById('formPart').value = 'Not Ready';
+            document.getElementById('formStatus').value = 'Waiting time';
+            document.getElementById('formCountermeasure').value = '';
+            document.getElementById('findingModal').classList.remove('hidden');
+        }
+
+        function openEditModal(index) {
+            const item = findingsData[index];
+            if (!item) return;
+            document.getElementById('modalTitle').textContent = `Update Status & Countermeasure (${item.jalur} - ${item.mesin})`;
+            document.getElementById('editIndex').value = index;
+            document.getElementById('formDate').value = item.tanggal;
+            document.getElementById('formManPower').value = item.manPower;
+            document.getElementById('formLine').value = item.jalur;
+            document.getElementById('formMachine').value = item.mesin;
+            document.getElementById('formCategory').value = item.kategori;
+            document.getElementById('formUrgency').value = item.urgency;
+            document.getElementById('formProblem').value = item.problem;
+            document.getElementById('formPart').value = item.part;
+            document.getElementById('formStatus').value = item.status;
+            document.getElementById('formCountermeasure').value = item.countermeasure || '';
+            document.getElementById('findingModal').classList.remove('hidden');
+        }
+
+        function closeFindingModal() {
+            document.getElementById('findingModal').classList.add('hidden');
+        }
+
+        function saveFinding(e) {
+            e.preventDefault();
+            const idx = parseInt(document.getElementById('editIndex').value, 10);
+            const record = {
+                timestamp: idx >= 0 ? findingsData[idx].timestamp : new Date().toISOString().replace('T', ' ').slice(0, 16),
+                tanggal: document.getElementById('formDate').value,
+                manPower: document.getElementById('formManPower').value.trim().toUpperCase(),
+                jalur: document.getElementById('formLine').value.trim().toUpperCase(),
+                mesin: document.getElementById('formMachine').value.trim(),
+                kategori: document.getElementById('formCategory').value,
+                urgency: document.getElementById('formUrgency').value,
+                problem: document.getElementById('formProblem').value.trim(),
+                part: document.getElementById('formPart').value,
+                status: document.getElementById('formStatus').value,
+                foto: idx >= 0 ? findingsData[idx].foto : '',
+                validasi: 'Ya, Sudah',
+                countermeasure: document.getElementById('formCountermeasure').value.trim()
+            };
+
+            if (idx >= 0) {
+                findingsData[idx] = record;
+                showToast(`Data ${record.jalur} (${record.mesin}) berhasil diperbarui!`);
+            } else {
+                findingsData.unshift(record);
+                showToast(`Temuan baru pada ${record.jalur} (${record.mesin}) ditambahkan!`);
+            }
+
+            saveToStorage();
+            populateFilterDropdowns();
+            applyFilters();
+            closeFindingModal();
+        }
+
+        // Cloud Sync Modal Functions
+        function openSyncModal() {
+            document.getElementById('syncModal').classList.remove('hidden');
+        }
+
+        function closeSyncModal() {
+            document.getElementById('syncModal').classList.add('hidden');
+        }
+
+        async function fetchGoogleSheetCsv(url) {
+            try {
+                const response = await fetch(url);
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                const csvText = await response.text();
+                const workbook = XLSX.read(csvText, { type: 'string' });
+                const sheet = workbook.Sheets[workbook.SheetNames[0]];
+                const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+                const mapped = mapRawRowsToFindings(rows);
+                if (mapped.length > 0) {
+                    findingsData = mapped;
+                    saveToStorage();
+                    populateFilterDropdowns();
+                    applyFilters();
+                    showToast(`Auto-Sync berhasil: ${mapped.length} baris diperbarui dari Google Sheets.`);
+                }
+            } catch (err) {
+                console.error('Sync failed:', err);
+                showToast('Gagal mengambil data dari URL CSV. Pastikan sheet sudah di-Publish to Web sebagai CSV.');
+            }
+        }
+
+        function startAutoSync(url, intervalMs) {
+            if (syncTimer) clearInterval(syncTimer);
+            fetchGoogleSheetCsv(url);
+            if (intervalMs > 0) {
+                syncTimer = setInterval(() => fetchGoogleSheetCsv(url), intervalMs);
+            }
+        }
+
+        function saveAndStartSync() {
+            const url = document.getElementById('googleSheetCsvUrl').value.trim();
+            const intervalMs = parseInt(document.getElementById('syncIntervalSelect').value, 10);
+            if (!url) {
+                showToast('Masukkan URL Published CSV Google Sheets terlebih dahulu.');
+                return;
+            }
+            localStorage.setItem('pdm_gsheet_url', url);
+            localStorage.setItem('pdm_gsheet_interval', intervalMs.toString());
+            startAutoSync(url, intervalMs);
+            closeSyncModal();
+        }
+
+        function resetToDefaultData() {
+            if (syncTimer) clearInterval(syncTimer);
+            localStorage.removeItem('pdm_gsheet_url');
+            localStorage.removeItem('pdm_gsheet_interval');
+            findingsData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveToStorage();
+            populateFilterDropdowns();
+            resetFilters();
+            closeSyncModal();
+            showToast('Data dikembalikan ke referensi awal DATA DAILY CHECK MACHINE.xlsx (11 temuan).');
+        }
+
+        // Export to Excel (.xlsx)
+        function exportToExcel() {
+            const exportRows = findingsData.map(d => ({
+                'Timestamp': d.timestamp,
+                'Man Power': d.manPower,
+                'Tanggal daily check': d.tanggal,
+                'Jalur operasioanal': d.jalur,
+                'Kategori Problem': d.kategori,
+                'Temuan Problem': d.problem,
+                'Tingkat Urgency': d.urgency,
+                'Mesin / Op': d.mesin,
+                'Ketersediaan Part': d.part,
+                'Status': d.status,
+                'Silahkan upload foto actual problem': d.foto,
+                'Apakah sudah terisi dengan benar ?': d.validasi,
+                'Countermeasure': d.countermeasure
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(exportRows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'FINDING PROBLEM');
+            XLSX.writeFile(wb, `UPDATE_PREDICTIVE_MAINTENANCE_${new Date().toISOString().slice(0, 10)}.xlsx`);
+            showToast('File Excel berhasil diunduh!');
+        }
+
+        // Copy Summary Report for WhatsApp / Shift Handover
+        function shareSummary() {
+            const total = findingsData.length;
+            const highList = findingsData.filter(d => d.urgency === 'High' && d.status.toLowerCase() !== 'done');
+            const lines = [
+                `*LAPORAN PREDICTIVE MAINTENANCE & DAILY CHECK*`,
+                `Total Temuan: ${total} | High Urgency Aktif: ${highList.length}`,
+                `----------------------------------------`,
+                `*Prioritas Tinggi (High Urgency):*`,
+                ...highList.map((d, i) => `${i + 1}. [${d.jalur} - ${d.mesin}] ${d.problem} (${d.status} | Part: ${d.part})`)
+            ];
+            const text = lines.join('\n');
+
+            const tempArea = document.createElement('textarea');
+            tempArea.value = text;
+            document.body.appendChild(tempArea);
+            tempArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempArea);
+            showToast('Ringkasan laporan berhasil disalin ke clipboard (siap paste ke WhatsApp)!');
+        }
+    </script>
+</body>
+</html>
