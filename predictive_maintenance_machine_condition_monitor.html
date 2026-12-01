@@ -10,6 +10,8 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <!-- SheetJS for Excel (.xlsx/.csv) Import & Export -->
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- PapaParse for Robust RFC-4180 CSV Parsing (handles quoted commas & multiline cells) -->
+    <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
     <!-- Google Fonts: Inter & JetBrains Mono -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
     <script>
@@ -74,11 +76,11 @@
                         <div class="flex items-center gap-2 flex-wrap">
                             <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">PREDICTIVE MAINTENANCE & MACHINE MONITOR</h1>
                             <span id="liveStatusBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                <span class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                                <span id="liveStatusText">DATA AKTIF (11 TEMUAN)</span>
+                                <span id="liveStatusDot" class="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                                <span id="liveStatusText">SINKRONISASI GOOGLE SHEETS...</span>
                             </span>
                         </div>
-                        <p class="text-xs text-slate-400 mt-0.5">Referensi: <span class="font-mono text-cyan-400">DATA DAILY CHECK MACHINE.xlsx</span> • Sheet: <span class="font-mono text-slate-300">FINDING PROBLEM</span></p>
+                        <p class="text-xs text-slate-400 mt-0.5">Sumber Live: <span class="font-mono text-cyan-400">Google Sheets CSV (gid=959066435)</span> • <span id="lastSyncInfo" class="font-mono text-slate-300">Menghubungkan...</span></p>
                     </div>
                 </div>
             </div>
@@ -102,12 +104,12 @@
                     <span>Auto-Sync Cloud</span>
                 </button>
 
-                <!-- Add New Finding -->
-                <button onclick="openAddModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-cyan-500 hover:bg-cyan-400 text-slate-950 transition shadow-md shadow-cyan-500/20">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                <!-- Manual Sync Now Trigger -->
+                <button onclick="manualSyncNow()" id="btnManualSync" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 transition shadow-sm" title="Tarik data terbaru dari Google Sheets sekarang">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M9 19l3 3m0 0l3-3m-3 3V10"/>
                     </svg>
-                    <span>Input Temuan</span>
+                    <span>Sync Sekarang</span>
                 </button>
 
                 <!-- Export Excel -->
@@ -521,8 +523,15 @@
 
                 <div>
                     <label class="block text-slate-400 font-semibold mb-1">URL Published CSV Google Sheets</label>
-                    <input type="url" id="googleSheetCsvUrl" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-emerald-500 focus:outline-none">
+                    <div class="flex gap-2">
+                        <input type="url" id="googleSheetCsvUrl" value="https://docs.google.com/spreadsheets/d/e/2PACX-1vQcDecoqHM57HLeWKTjrJw4It3AuGBg3jWJ5xklhmVW2cdLnq1ACOKEI9wx5Rgo-zmTgA5xydHXgp-s/pub?gid=959066435&single=true&output=csv" placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?output=csv" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-white focus:border-emerald-500 focus:outline-none">
+                        <a id="directCsvOpenLink" href="https://docs.google.com/spreadsheets/d/e/2PACX-1vQcDecoqHM57HLeWKTjrJw4It3AuGBg3jWJ5xklhmVW2cdLnq1ACOKEI9wx5Rgo-zmTgA5xydHXgp-s/pub?gid=959066435&single=true&output=csv" target="_blank" rel="noopener noreferrer" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 font-semibold whitespace-nowrap flex items-center">
+                            Buka CSV
+                        </a>
+                    </div>
                 </div>
+
+                <div id="syncDiagnosticBox" class="hidden bg-slate-950 border border-slate-800 rounded-xl p-3 text-[11px] font-mono text-slate-300"></div>
 
                 <div>
                     <label class="block text-slate-400 font-semibold mb-1">Interval Auto-Refresh</label>
@@ -549,188 +558,580 @@
 
     <script>
         // ============================================================================
-        // 1. INITIAL DATASET & MASTER LINE SUGGESTIONS
+        // 1. INITIAL DATASET, DEFAULT CLOUD CSV URL & MASTER LINE SUGGESTIONS
         // ============================================================================
+        const DEFAULT_GSHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQcDecoqHM57HLeWKTjrJw4It3AuGBg3jWJ5xklhmVW2cdLnq1ACOKEI9wx5Rgo-zmTgA5xydHXgp-s/pub?gid=959066435&single=true&output=csv";
+
         const lineSuggestions = [
             'CRSH WA',
             'CRSH KR',
             'CYB KR',
-            'CYB WA',
             'BPL D05E',
             'OIL PAN D40',
             'CYH WA',
-            'CYH KR',
+            'CYB WA',
             'CYH 3SZ',
             'CCH 3SZ',
             'CCH D05E',
+            'CYH KR',
             'TCC KR'
         ];
+// ... existing code ... -->
+        // ============================================================================
+        // 2. INITIALIZATION & STORAGE MANAGEMENT
+        // ============================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            renderLineSuggestionsUI();
+            setupExcelUploadListener();
+            populateFilterDropdowns();
+            applyFilters();
+
+            // Pre-configure and auto-start Google Sheets CSV Sync by default
+            const savedUrl = localStorage.getItem('pdm_gsheet_url') || DEFAULT_GSHEET_CSV_URL;
+            const savedIntervalRaw = localStorage.getItem('pdm_gsheet_interval');
+            const savedInterval = savedIntervalRaw !== null ? parseInt(savedIntervalRaw, 10) : 30000;
+
+            document.getElementById('googleSheetCsvUrl').value = savedUrl;
+            document.getElementById('syncIntervalSelect').value = savedInterval.toString();
+            startAutoSync(savedUrl, savedInterval);
+        });
+// ... existing code ... -->
+        function mapRawRowsToFindings(rows) {
+            return rows
+                .map(rawRow => {
+                    // Normalize keys by trimming whitespace and BOM
+                    const r = {};
+                    Object.keys(rawRow || {}).forEach(k => {
+                        const cleanKey = String(k).replace(/^\uFEFF/, '').trim();
+                        r[cleanKey] = rawRow[k];
+                    });
+                    return r;
+                })
+                .filter(r => {
+                    const prob = String(r['Temuan Problem'] || '').trim();
+                    const line = String(r['Jalur operasioanal'] || r['Jalur operasional'] || '').trim();
+                    const mach = String(r['Mesin / Op'] || '').trim();
+                    return prob !== '' || line !== '' || mach !== '';
+                })
+                .map(r => {
+                    const rawFoto = String(r['Silahkan upload foto actual problem'] || '').trim();
+                    let safeFoto = rawFoto;
+                    if (rawFoto.includes('drive.google.com')) {
+                        const match = rawFoto.match(/id=([a-zA-Z0-9_-]+)/);
+                        safeFoto = match ? `Foto Google Drive (ID: ${match[1]})` : 'Lampiran Foto Tersedia';
+                    }
+                    const rawLine = r['Jalur operasioanal'] || r['Jalur operasional'] || 'UNKNOWN';
+                    return {
+                        timestamp: String(r['Timestamp'] || '').trim(),
+                        manPower: String(r['Man Power'] || '-').trim().toUpperCase(),
+                        tanggal: formatExcelDate(r['Tanggal daily check']),
+                        jalur: String(rawLine).trim().toUpperCase(),
+                        kategori: String(r['Kategori Problem'] || 'Lainnya').trim(),
+                        problem: String(r['Temuan Problem'] || '-').trim(),
+                        urgency: normalizeUrgency(r['Tingkat Urgency']),
+                        mesin: String(r['Mesin / Op'] || '-').trim(),
+                        part: String(r['Ketersediaan Part'] || '-').trim(),
+                        status: String(r['Status'] || 'Waiting time').trim(),
+                        foto: safeFoto,
+                        validasi: String(r['Apakah sudah terisi dengan benar ?'] || 'Ya, Sudah').trim(),
+                        countermeasure: String(r['Countermeasure'] || '').trim()
+                    };
+                });
+        }
+// ... existing code ... -->
+        function updateKPIs() {
+            const total = filteredData.length;
+            const high = filteredData.filter(d => d.urgency === 'High').length;
+            const waitTime = filteredData.filter(d => d.status.toLowerCase() === 'waiting time').length;
+            const waitPart = filteredData.filter(d => d.status.toLowerCase() === 'waiting part').length;
+            const done = filteredData.filter(d => d.status.toLowerCase() === 'done').length;
+
+            document.getElementById('kpiTotal').textContent = total;
+            document.getElementById('kpiHigh').textContent = high;
+            document.getElementById('kpiHighPct').textContent = total > 0 ? `${((high / total) * 100).toFixed(1)}%` : '0%';
+            document.getElementById('kpiWaitingTime').textContent = waitTime;
+            document.getElementById('kpiWaitingPart').textContent = waitPart;
+            document.getElementById('kpiDonePct').textContent = total > 0 ? `${Math.round((done / total) * 100)}%` : '0%';
+            document.getElementById('kpiDoneCount').textContent = `(${done} / ${total} Done)`;
+
+            document.getElementById('tableCountBadge').textContent = `Menampilkan ${total} dari ${findingsData.length} data`;
+        }
+// ... existing code ... -->
+        // Cloud Sync Modal Functions
+        function openSyncModal() {
+            document.getElementById('syncModal').classList.remove('hidden');
+        }
+
+        function closeSyncModal() {
+            document.getElementById('syncModal').classList.add('hidden');
+        }
+
+        function updateSyncStatusUI(state, detailText, count) {
+            const badge = document.getElementById('liveStatusBadge');
+            const dot = document.getElementById('liveStatusDot');
+            const text = document.getElementById('liveStatusText');
+            const subInfo = document.getElementById('lastSyncInfo');
+            const diagBox = document.getElementById('syncDiagnosticBox');
+
+            if (state === 'syncing') {
+                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30';
+                dot.className = 'w-2 h-2 rounded-full bg-cyan-400 animate-ping';
+                text.textContent = 'MENGAMBIL DATA CSV...';
+            } else if (state === 'success') {
+                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30';
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+                text.textContent = `LIVE SYNC (${count} TEMUAN)`;
+                subInfo.textContent = detailText;
+                if (diagBox) {
+                    diagBox.classList.remove('hidden');
+                    diagBox.className = 'bg-emerald-950/50 border border-emerald-500/30 rounded-xl p-3 text-[11px] font-mono text-emerald-300';
+                    diagBox.textContent = `✓ Terhubung: ${detailText} (${count} baris terbaca)`;
+                }
+            } else if (state === 'error') {
+                badge.className = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+                dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+                text.textContent = `MODE CACHE (${count} TEMUAN)`;
+                subInfo.textContent = detailText;
+                if (diagBox) {
+                    diagBox.classList.remove('hidden');
+                    diagBox.className = 'bg-rose-950/50 border border-rose-500/30 rounded-xl p-3 text-[11px] font-mono text-rose-300';
+                    diagBox.textContent = `⚠ ${detailText}`;
+                }
+            }
+        }
+
+        function appendCacheBuster(baseUrl) {
+            const sep = baseUrl.includes('?') ? '&' : '?';
+            return `${baseUrl}${sep}_t=${Date.now()}`;
+        }
+
+        function updateDirectCsvLink(url) {
+            const linkEl = document.getElementById('directCsvOpenLink');
+            if (linkEl && url) {
+                linkEl.href = url;
+            }
+        }
+
+        // Convert /pub?...&gid=XXX&...&output=csv into gviz JSONP URL to read directly in memory without triggering file download
+        function buildGvizJsonpUrl(csvUrl, callbackName) {
+            try {
+                const parsed = new URL(csvUrl);
+                const gid = parsed.searchParams.get('gid');
+                const sheetName = parsed.searchParams.get('sheet');
+                const gidParam = gid ? `&gid=${encodeURIComponent(gid)}` : '';
+                const sheetParam = sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : '';
+                const cbParam = `tqx=${encodeURIComponent(`out:json;responseHandler:${callbackName}`)}`;
+
+                // Published Google Sheets link: /spreadsheets/d/e/<PUBID>/pub
+                const pubMatch = parsed.pathname.match(/\/spreadsheets\/d\/e\/([^/]+)/);
+                if (pubMatch) {
+                    const pubId = pubMatch[1];
+                    return `https://docs.google.com/spreadsheets/d/e/${pubId}/gviz/tq?${cbParam}${gidParam}${sheetParam}&_t=${Date.now()}`;
+                }
+
+                // Standard Google Sheets link: /spreadsheets/d/<SHEET_ID>/
+                const sheetMatch = parsed.pathname.match(/\/spreadsheets\/d\/([^/]+)/);
+                if (sheetMatch && sheetMatch[1] !== 'e') {
+                    const sheetId = sheetMatch[1];
+                    return `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?${cbParam}${gidParam}${sheetParam}&_t=${Date.now()}`;
+                }
+            } catch (e) {
+                // Ignore URL parse error
+            }
+            return null;
+        }
+
+        function fetchViaJsonpGviz(csvUrl, timeoutMs = 6000) {
+            return new Promise((resolve, reject) => {
+                const cbName = `__pdmGvizCb_${Date.now()}_${Math.floor(Math.random() * 10000)}`;
+                const jsonpUrl = buildGvizJsonpUrl(csvUrl, cbName);
+                if (!jsonpUrl) {
+                    reject(new Error('Format URL bukan /spreadsheets/d/'));
+                    return;
+                }
+
+                const script = document.createElement('script');
+                let settled = false;
+
+                const cleanup = () => {
+                    try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+                    if (script.parentNode) script.parentNode.removeChild(script);
+                };
+
+                const timer = setTimeout(() => {
+                    if (!settled) {
+                        settled = true;
+                        cleanup();
+                        reject(new Error('JSONP timeout'));
+                    }
+                }, timeoutMs);
+
+                window[cbName] = (gvizResp) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(timer);
+                    cleanup();
+
+                    try {
+                        if (!gvizResp || gvizResp.status === 'error') {
+                            reject(new Error(gvizResp?.errors?.[0]?.detailed_message || 'GViz status error'));
+                            return;
+                        }
+                        const cols = (gvizResp.table?.cols || []).map(c => String(c.label || c.id || '').trim());
+                        const rows = (gvizResp.table?.rows || []).map(r => {
+                            const obj = {};
+                            (r.c || []).forEach((cell, idx) => {
+                                const key = cols[idx] || `Col_${idx}`;
+                                obj[key] = cell ? (cell.f !== undefined && cell.f !== null ? cell.f : (cell.v !== undefined && cell.v !== null ? cell.v : '')) : '';
+                            });
+                            return obj;
+                        });
+                        resolve(rows);
+                    } catch (parseErr) {
+                        reject(parseErr);
+                    }
+                };
+
+                script.onerror = () => {
+                    if (!settled) {
+                        settled = true;
+                        clearTimeout(timer);
+                        cleanup();
+                        reject(new Error('Script load blocked/error'));
+                    }
+                };
+
+                script.src = jsonpUrl;
+                document.head.appendChild(script);
+            });
+        }
+
+        function isValidCsvPayload(text) {
+            if (!text || typeof text !== 'string') return false;
+            const trimmed = text.trim();
+            if (trimmed.startsWith('<!DOCTYPE') || trimmed.startsWith('<html')) return false;
+            return trimmed.includes(',') && (
+                trimmed.includes('Timestamp') ||
+                trimmed.includes('Temuan Problem') ||
+                trimmed.includes('Jalur') ||
+                trimmed.includes('Mesin')
+            );
+        }
+
+        async function fetchCsvWithFallback(url) {
+            const bustedUrl = appendCacheBuster(url);
+
+            // Tier 0: JSONP GViz (avoids CORS in Chrome when sheet is publicly accessible)
+            try {
+                const jsonpRows = await fetchViaJsonpGviz(url, 6000);
+                if (Array.isArray(jsonpRows) && jsonpRows.length > 0) {
+                    return { rows: jsonpRows, method: 'Google GViz JSONP' };
+                }
+            } catch (jsonpErr) {
+                // Continue to fetch strategies
+            }
+
+            const strategies = [
+                {
+                    name: 'Direct CSV Fetch',
+                    fetchUrl: bustedUrl
+                },
+                {
+                    name: 'AllOrigins Relay',
+                    fetchUrl: `https://api.allorigins.win/raw?url=${encodeURIComponent(bustedUrl)}`
+                },
+                {
+                    name: 'CorsProxy Relay',
+                    fetchUrl: `https://corsproxy.io/?${encodeURIComponent(bustedUrl)}`
+                }
+            ];
+
+            const errors = [];
+            for (const strategy of strategies) {
+                try {
+                    const controller = new AbortController();
+                    const timeoutId = setTimeout(() => controller.abort(), 6500);
+                    const response = await fetch(strategy.fetchUrl, {
+                        method: 'GET',
+                        cache: 'no-store',
+                        signal: controller.signal
+                    });
+                    clearTimeout(timeoutId);
+
+                    if (!response.ok) {
+                        throw new Error(`HTTP ${response.status}`);
+                    }
+                    const csvText = await response.text();
+                    if (!isValidCsvPayload(csvText)) {
+                        throw new Error('Respons bukan CSV valid (cek Publish to Web)');
+                    }
+                    const rows = parseCsvTextToRows(csvText);
+                    return { rows, method: strategy.name };
+                } catch (err) {
+                    errors.push(`${strategy.name}: ${err.message}`);
+                }
+            }
+            throw new Error(errors.join(' | '));
+        }
+
+        function parseCsvTextToRows(csvText) {
+            const cleanedText = csvText.replace(/^\uFEFF/, '');
+            if (typeof Papa !== 'undefined') {
+                const parsed = Papa.parse(cleanedText, {
+                    header: true,
+                    skipEmptyLines: 'greedy'
+                });
+                if (parsed && Array.isArray(parsed.data)) {
+                    return parsed.data;
+                }
+            }
+            // Fallback to SheetJS parser if PapaParse unavailable
+            const workbook = XLSX.read(cleanedText, { type: 'string' });
+            const sheet = workbook.Sheets[workbook.SheetNames[0]];
+            return XLSX.utils.sheet_to_json(sheet, { defval: '' });
+        }
+
+        async function fetchGoogleSheetCsv(url, isManual = false) {
+            updateDirectCsvLink(url);
+            updateSyncStatusUI('syncing', 'Menghubungkan...', findingsData.length);
+            try {
+                const { rows, method } = await fetchCsvWithFallback(url);
+                const mapped = mapRawRowsToFindings(rows);
+
+                if (mapped.length > 0) {
+                    findingsData = mapped;
+                    saveToStorage();
+                    populateFilterDropdowns();
+                    applyFilters();
+
+                    const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                    updateSyncStatusUI('success', `Update ${nowStr} (${method})`, mapped.length);
+                    if (isManual) {
+                        showToast(`Sync berhasil (${method}): ${mapped.length} data dimuat dari Google Sheets!`);
+                    }
+                } else {
+                    updateSyncStatusUI('error', 'CSV kosong / header kolom tidak cocok', findingsData.length);
+                    if (isManual) {
+                        showToast('Data terbaca, tetapi tidak ada baris yang cocok dengan nama kolom temuan.');
+                    }
+                }
+            } catch (err) {
+                console.error('Sync failed across all channels:', err);
+                const protocolHint = window.location.protocol === 'file:' ? ' [Dibuka via file://]' : '';
+                updateSyncStatusUI('error', `Gagal sync di Chrome${protocolHint}: ${err.message.slice(0, 55)}`, findingsData.length);
+                if (isManual) {
+                    showToast('Gagal sync di Chrome. Klik "Buka CSV" di Auto-Sync Cloud untuk mengecek apakah link CSV terbuka di tab baru.');
+                }
+            }
+        }
+
+        function manualSyncNow() {
+            const url = document.getElementById('googleSheetCsvUrl').value.trim() || DEFAULT_GSHEET_CSV_URL;
+            fetchGoogleSheetCsv(url, true);
+        }
+
+        function startAutoSync(url, intervalMs) {
+            if (syncTimer) clearInterval(syncTimer);
+            fetchGoogleSheetCsv(url, false);
+            if (intervalMs > 0) {
+                syncTimer = setInterval(() => fetchGoogleSheetCsv(url, false), intervalMs);
+            }
+        }
+
+        function saveAndStartSync() {
+            const url = document.getElementById('googleSheetCsvUrl').value.trim();
+            const intervalMs = parseInt(document.getElementById('syncIntervalSelect').value, 10);
+            if (!url) {
+                showToast('Masukkan URL Published CSV Google Sheets terlebih dahulu.');
+                return;
+            }
+            localStorage.setItem('pdm_gsheet_url', url);
+            localStorage.setItem('pdm_gsheet_interval', intervalMs.toString());
+            startAutoSync(url, intervalMs);
+            closeSyncModal();
+        }
+
+        function resetToDefaultData() {
+            if (syncTimer) clearInterval(syncTimer);
+            localStorage.setItem('pdm_gsheet_url', DEFAULT_GSHEET_CSV_URL);
+            localStorage.setItem('pdm_gsheet_interval', '30000');
+            document.getElementById('googleSheetCsvUrl').value = DEFAULT_GSHEET_CSV_URL;
+            document.getElementById('syncIntervalSelect').value = '30000';
+            findingsData = JSON.parse(JSON.stringify(DEFAULT_DATA));
+            saveToStorage();
+            populateFilterDropdowns();
+            resetFilters();
+            startAutoSync(DEFAULT_GSHEET_CSV_URL, 30000);
+            closeSyncModal();
+            showToast('Reset selesai & sinkronisasi ulang ke Google Sheets CSV aktif.');
+        }
 
         const DEFAULT_DATA = [
             {
-                timestamp: "2026-10-08 03:55",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-10-08",
-                jalur: "CRSH WA",
-                kategori: "Hydraulik",
-                problem: "Hydraulic bocor area shaft chuck",
-                urgency: "High", // Normalized from "Hight"
-                mesin: "Op 50A",
-                part: "Not Ready",
-                status: "Waiting Part",
-                foto: "Screenshot_20261003_210646 - achmad sayuti.jpg",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-10-08 03:55',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-10-08',
+                jalur: 'CRSH WA',
+                kategori: 'Hydraulik',
+                problem: 'Hydraulic bocor area shaft chuck',
+                urgency: 'High',
+                mesin: 'Op 50A',
+                part: 'Not Ready',
+                status: 'Waiting Part',
+                foto: 'Screenshot_20261003_210646 - achmad sayuti.jpg',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-10-08 04:01",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-10-08",
-                jalur: "CRSH KR",
-                kategori: "Mechanical",
-                problem: "Motor magazine Noise",
-                urgency: "High",
-                mesin: "Op 80C",
-                part: "Ready",
-                status: "Waiting time",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-10-08 04:01',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-10-08',
+                jalur: 'CRSH KR',
+                kategori: 'Mechanical',
+                problem: 'Motor magazine Noise',
+                urgency: 'High',
+                mesin: 'Op 80C',
+                part: 'Ready',
+                status: 'Waiting time',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-10-08 04:12",
-                manPower: "AGUS RIYANTO",
-                tanggal: "2026-10-07",
-                jalur: "CYB KR",
-                kategori: "Mechanical",
-                problem: "Lm guide z axis noise",
-                urgency: "Medium",
-                mesin: "Op 30",
-                part: "Not Ready",
-                status: "Waiting Part",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-10-08 04:12',
+                manPower: 'AGUS RIYANTO',
+                tanggal: '2026-10-07',
+                jalur: 'CYB KR',
+                kategori: 'Mechanical',
+                problem: 'Lm guide z axis noise',
+                urgency: 'Medium',
+                mesin: 'Op 30',
+                part: 'Not Ready',
+                status: 'Waiting Part',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-10-09 23:53",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-10-09",
-                jalur: "BPL D05E",
-                kategori: "Electrical",
-                problem: "Apiste mati",
-                urgency: "Medium",
-                mesin: "Op 10",
-                part: "Tidak tau",
-                status: "Waiting Part",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-10-09 23:53',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-10-09',
+                jalur: 'BPL D05E',
+                kategori: 'Electrical',
+                problem: 'Apiste mati',
+                urgency: 'Medium',
+                mesin: 'Op 10',
+                part: 'Tidak tau',
+                status: 'Waiting Part',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-10-10 01:35",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-10-10",
-                jalur: "OIL PAN D40",
-                kategori: "Axis Movement Transmisi",
-                problem: "Lm guide z axis noise",
-                urgency: "High",
-                mesin: "Op 20",
-                part: "Not Ready",
-                status: "Waiting Part",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-10-10 01:35',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-10-10',
+                jalur: 'OIL PAN D40',
+                kategori: 'Axis Movement Transmisi',
+                problem: 'Lm guide z axis noise',
+                urgency: 'High',
+                mesin: 'Op 20',
+                part: 'Not Ready',
+                status: 'Waiting Part',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-11-19 05:46",
-                manPower: "ANDRE SETIAWAN",
-                tanggal: "2026-11-18",
-                jalur: "CYH WA",
-                kategori: "Axis Movement Transmisi",
-                problem: "Magazine advance noise",
-                urgency: "High",
-                mesin: "OP 60A",
-                part: "Tidak tau",
-                status: "Waiting time",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-11-19 05:46',
+                manPower: 'ANDRE SETIAWAN',
+                tanggal: '2026-11-18',
+                jalur: 'CYH WA',
+                kategori: 'Axis Movement Transmisi',
+                problem: 'Magazine advance noise',
+                urgency: 'High',
+                mesin: 'OP 60A',
+                part: 'Tidak tau',
+                status: 'Waiting time',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-11-19 06:01",
-                manPower: "ARIEF BUDI UTOMO",
-                tanggal: "2026-11-18",
-                jalur: "CRSH KR",
-                kategori: "Electrical,Panel,Control",
-                problem: "Control panel abnormal (alarm E8)",
-                urgency: "Medium",
-                mesin: "OP 110",
-                part: "Not Ready",
-                status: "Info atasan",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-11-19 06:01',
+                manPower: 'ARIEF BUDI UTOMO',
+                tanggal: '2026-11-18',
+                jalur: 'CRSH KR',
+                kategori: 'Electrical,Panel,Control',
+                problem: 'Control panel abnormal (alarm E8)',
+                urgency: 'Medium',
+                mesin: 'OP 110',
+                part: 'Not Ready',
+                status: 'Info atasan',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-12-01 23:03",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-12-01",
-                jalur: "CYB KR",
-                kategori: "Coolant System",
-                problem: "Pressure coolant high press dibawah standart. Std 1.8 MPa actual 1.4 MPa",
-                urgency: "Low",
-                mesin: "Op 10",
-                part: "Tidak tau",
-                status: "Info atasan",
-                foto: "Foto Google Drive (ID: 1UmqQo2FnZJn7Ijk2CSneVuB_8wLAiiKC)",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-12-01 23:03',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-12-01',
+                jalur: 'CYB KR',
+                kategori: 'Coolant System',
+                problem: 'Pressure coolant high press dibawah standart. Std 1.8 MPa actual 1.4 MPa',
+                urgency: 'Low',
+                mesin: 'Op 10',
+                part: 'Tidak tau',
+                status: 'Info atasan',
+                foto: 'https://drive.google.com/open?id=1UmqQo2FnZJn7Ijk2CSneVuB_8wLAiiKC',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-12-01 23:08",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-12-01",
-                jalur: "CYB KR",
-                kategori: "Axis Movement Transmisi",
-                problem: "Pergerakan Y axis Noise",
-                urgency: "High",
-                mesin: "Op 10",
-                part: "Tidak tau",
-                status: "Waiting time",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-12-01 23:08',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-12-01',
+                jalur: 'CYB KR',
+                kategori: 'Axis Movement Transmisi',
+                problem: 'Pergerakan Y axis Noise',
+                urgency: 'High',
+                mesin: 'Op 10',
+                part: 'Tidak tau',
+                status: 'Waiting time',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-12-01 23:11",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-12-01",
-                jalur: "CYB KR",
-                kategori: "Axis Movement Transmisi",
-                problem: "Magazine Advance pergerakan noise",
-                urgency: "High",
-                mesin: "Op 10",
-                part: "Tidak tau",
-                status: "Waiting time",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-12-01 23:11',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-12-01',
+                jalur: 'CYB KR',
+                kategori: 'Axis Movement Transmisi',
+                problem: 'Magazine Advance pergerakan noise',
+                urgency: 'High',
+                mesin: 'Op 10',
+                part: 'Tidak tau',
+                status: 'Waiting time',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             },
             {
-                timestamp: "2026-12-01 23:14",
-                manPower: "ACHMAD SAYUTI",
-                tanggal: "2026-12-01",
-                jalur: "CYB KR",
-                kategori: "Coolant System",
-                problem: "Spindle coolant bocor pada area kopling spindle",
-                urgency: "High",
-                mesin: "Op 10",
-                part: "-",
-                status: "Waiting time",
-                foto: "",
-                validasi: "Ya, Sudah",
-                countermeasure: ""
+                timestamp: '2026-12-01 23:14',
+                manPower: 'ACHMAD SAYUTI',
+                tanggal: '2026-12-01',
+                jalur: 'CYB KR',
+                kategori: 'Coolant System',
+                problem: 'Spindle coolant bocor pada area kopling spindle',
+                urgency: 'High',
+                mesin: 'Op 10',
+                part: '-',
+                status: 'Waiting time',
+                foto: '',
+                validasi: 'Ya, Sudah',
+                countermeasure: ''
             }
         ];
 
@@ -750,16 +1151,14 @@
             populateFilterDropdowns();
             applyFilters();
 
-            // Resume Google Sheet Auto-Sync if saved
-            const savedUrl = localStorage.getItem('pdm_gsheet_url');
-            const savedInterval = parseInt(localStorage.getItem('pdm_gsheet_interval') || '0', 10);
-            if (savedUrl) {
-                document.getElementById('googleSheetCsvUrl').value = savedUrl;
-                document.getElementById('syncIntervalSelect').value = savedInterval.toString();
-                if (savedInterval > 0) {
-                    startAutoSync(savedUrl, savedInterval);
-                }
-            }
+            // Pre-configure and auto-start Google Sheets CSV Sync by default
+            const savedUrl = localStorage.getItem('pdm_gsheet_url') || DEFAULT_GSHEET_CSV_URL;
+            const savedIntervalRaw = localStorage.getItem('pdm_gsheet_interval');
+            const savedInterval = savedIntervalRaw !== null ? parseInt(savedIntervalRaw, 10) : 30000;
+
+            document.getElementById('googleSheetCsvUrl').value = savedUrl;
+            document.getElementById('syncIntervalSelect').value = savedInterval.toString();
+            startAutoSync(savedUrl, savedInterval);
         });
 
         function loadFromStorage() {
@@ -825,7 +1224,21 @@
 
         function mapRawRowsToFindings(rows) {
             return rows
-                .filter(r => r['Temuan Problem'] || r['Jalur operasioanal'] || r['Mesin / Op'])
+                .map(rawRow => {
+                    // Normalize keys by trimming whitespace and BOM
+                    const r = {};
+                    Object.keys(rawRow || {}).forEach(k => {
+                        const cleanKey = String(k).replace(/^\uFEFF/, '').trim();
+                        r[cleanKey] = rawRow[k];
+                    });
+                    return r;
+                })
+                .filter(r => {
+                    const prob = String(r['Temuan Problem'] || '').trim();
+                    const line = String(r['Jalur operasioanal'] || r['Jalur operasional'] || '').trim();
+                    const mach = String(r['Mesin / Op'] || '').trim();
+                    return prob !== '' || line !== '' || mach !== '';
+                })
                 .map(r => {
                     const rawFoto = String(r['Silahkan upload foto actual problem'] || '').trim();
                     let safeFoto = rawFoto;
@@ -833,11 +1246,12 @@
                         const match = rawFoto.match(/id=([a-zA-Z0-9_-]+)/);
                         safeFoto = match ? `Foto Google Drive (ID: ${match[1]})` : 'Lampiran Foto Tersedia';
                     }
+                    const rawLine = r['Jalur operasioanal'] || r['Jalur operasional'] || 'UNKNOWN';
                     return {
                         timestamp: String(r['Timestamp'] || '').trim(),
                         manPower: String(r['Man Power'] || '-').trim().toUpperCase(),
                         tanggal: formatExcelDate(r['Tanggal daily check']),
-                        jalur: String(r['Jalur operasioanal'] || 'UNKNOWN').trim().toUpperCase(),
+                        jalur: String(rawLine).trim().toUpperCase(),
                         kategori: String(r['Kategori Problem'] || 'Lainnya').trim(),
                         problem: String(r['Temuan Problem'] || '-').trim(),
                         urgency: normalizeUrgency(r['Tingkat Urgency']),
@@ -983,7 +1397,6 @@
             document.getElementById('kpiDonePct').textContent = total > 0 ? `${Math.round((done / total) * 100)}%` : '0%';
             document.getElementById('kpiDoneCount').textContent = `(${done} / ${total} Done)`;
 
-            document.getElementById('liveStatusText').textContent = `DATA AKTIF (${findingsData.length} TEMUAN)`;
             document.getElementById('tableCountBadge').textContent = `Menampilkan ${total} dari ${findingsData.length} data`;
         }
 
@@ -1497,70 +1910,6 @@
             populateFilterDropdowns();
             applyFilters();
             closeFindingModal();
-        }
-
-        // Cloud Sync Modal Functions
-        function openSyncModal() {
-            document.getElementById('syncModal').classList.remove('hidden');
-        }
-
-        function closeSyncModal() {
-            document.getElementById('syncModal').classList.add('hidden');
-        }
-
-        async function fetchGoogleSheetCsv(url) {
-            try {
-                const response = await fetch(url);
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                const csvText = await response.text();
-                const workbook = XLSX.read(csvText, { type: 'string' });
-                const sheet = workbook.Sheets[workbook.SheetNames[0]];
-                const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-                const mapped = mapRawRowsToFindings(rows);
-                if (mapped.length > 0) {
-                    findingsData = mapped;
-                    saveToStorage();
-                    populateFilterDropdowns();
-                    applyFilters();
-                    showToast(`Auto-Sync berhasil: ${mapped.length} baris diperbarui dari Google Sheets.`);
-                }
-            } catch (err) {
-                console.error('Sync failed:', err);
-                showToast('Gagal mengambil data dari URL CSV. Pastikan sheet sudah di-Publish to Web sebagai CSV.');
-            }
-        }
-
-        function startAutoSync(url, intervalMs) {
-            if (syncTimer) clearInterval(syncTimer);
-            fetchGoogleSheetCsv(url);
-            if (intervalMs > 0) {
-                syncTimer = setInterval(() => fetchGoogleSheetCsv(url), intervalMs);
-            }
-        }
-
-        function saveAndStartSync() {
-            const url = document.getElementById('googleSheetCsvUrl').value.trim();
-            const intervalMs = parseInt(document.getElementById('syncIntervalSelect').value, 10);
-            if (!url) {
-                showToast('Masukkan URL Published CSV Google Sheets terlebih dahulu.');
-                return;
-            }
-            localStorage.setItem('pdm_gsheet_url', url);
-            localStorage.setItem('pdm_gsheet_interval', intervalMs.toString());
-            startAutoSync(url, intervalMs);
-            closeSyncModal();
-        }
-
-        function resetToDefaultData() {
-            if (syncTimer) clearInterval(syncTimer);
-            localStorage.removeItem('pdm_gsheet_url');
-            localStorage.removeItem('pdm_gsheet_interval');
-            findingsData = JSON.parse(JSON.stringify(DEFAULT_DATA));
-            saveToStorage();
-            populateFilterDropdowns();
-            resetFilters();
-            closeSyncModal();
-            showToast('Data dikembalikan ke referensi awal DATA DAILY CHECK MACHINE.xlsx (11 temuan).');
         }
 
         // Export to Excel (.xlsx)
